@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#1f1f1f" />
+		<title>Zecnero Datum</title>
+		<link rel="icon" type="image/svg+xml" href="zecnero-coin.svg" />
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body>
+		<header class="masthead">
+			<div class="wrap">
+				<div class="brand">
+					<img src="zecnero-coin.svg" alt="" width="46" height="46" />
+					<div>
+						<h1>Zecnero Datum</h1>
+						<p>Solo mining stratum server</p>
+					</div>
+					<span class="pill" id="pill">Starting</span>
+				</div>
+				<section class="hero" aria-live="polite">
+					<div class="figure"><span id="rate">–</span><small><span id="rate-unit">H/s</span>, last 10 minutes</small></div>
+					<div class="hero-text"><p id="message">Connecting…</p></div>
+				</section>
+			</div>
+		</header>
+
+		<main class="wrap">
+			<div class="notice bad" id="offline" hidden>Can't reach the app. Trying again.</div>
+
+			<section class="stats" aria-label="Mining statistics">
+				<div class="stat"><span>Miners</span><b id="miners">–</b><span>online</span></div>
+				<div class="stat"><span>Hashrate, last hour</span><b id="hour">–</b><span id="hour-unit">H/s</span></div>
+				<div class="stat"><span>Network hashrate</span><b id="net">–</b><span id="net-unit">H/s</span></div>
+				<div class="stat"><span>Mining block</span><b id="height">–</b><span id="algo">&nbsp;</span></div>
+				<div class="stat"><span>Time to find a block</span><b id="time">–</b><span>on average</span></div>
+				<div class="stat"><span>Blocks found</span><b id="found">–</b><span>in total</span></div>
+			</section>
+
+			<div class="columns">
+				<section class="card">
+					<h2>Payout address</h2>
+					<p class="hint">The whole miner's share of every block you find is paid straight to this address. Use a mining address (N1…) or a unified address (nu1…) from a wallet you control.</p>
+					<dl>
+						<div><dt>Pays to</dt><dd><code id="payout">–</code></dd></div>
+						<div><dt>Your reward per block</dt><dd><code id="reward">–</code></dd></div>
+						<div><dt>Check</dt><dd><span id="check">–</span></dd></div>
+					</dl>
+					<form class="field" id="payout-form">
+						<input id="payout-input" placeholder="N1… or nu1…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="600" aria-label="New payout address" required />
+						<button class="primary" id="payout-save">Save</button>
+					</form>
+					<p class="hint" id="payout-result" role="status">Saving a new address restarts zecnerod, which takes a few seconds.</p>
+				</section>
+
+				<section class="card">
+					<h2>Connect your miners</h2>
+					<p class="hint">Use a miner with Zecnero's RandomX (<code>rx/zecnero2</code>), such as xmrig-zecnero. The login only names the miner in the list below; it never decides who is paid.</p>
+					<dl>
+						<div><dt>Stratum address</dt><dd><code id="stratum">–</code><button data-copy="stratum">Copy</button></dd></div>
+						<div><dt>User name</dt><dd><code>any name</code></dd></div>
+						<div><dt>Password</dt><dd><code>x</code></dd></div>
+					</dl>
+					<div class="command"><pre id="example">–</pre><button data-copy="example">Copy</button></div>
+					<p class="hint">Plain TCP without a login: keep it on your own network and don't forward the port. For a fixed difficulty, use the password <code>d=20000</code>.</p>
+				</section>
+			</div>
+
+			<section class="card">
+				<h2>Miners <span class="count" id="miner-count"></span></h2>
+				<div class="scroll">
+					<table>
+						<thead><tr><th>Miner</th><th>Address</th><th class="num">Hashrate</th><th class="num">Last hour</th><th class="num">Difficulty</th><th class="num">Accepted</th><th class="num">Stale</th><th class="num">Invalid</th><th class="num">Last share</th></tr></thead>
+						<tbody id="miner-rows"></tbody>
+					</table>
+				</div>
+			</section>
+
+			<section class="card">
+				<h2>Blocks found</h2>
+				<p class="hint">Solo mining pays nothing until one of your miners finds a block.</p>
+				<div class="scroll">
+					<table>
+						<thead><tr><th>Found</th><th class="num">Height</th><th>Miner</th><th>Status</th><th>Block hash</th></tr></thead>
+						<tbody id="block-rows"></tbody>
+					</table>
+				</div>
+			</section>
+
+			<section class="card">
+				<details id="log-details"><summary>Server log</summary><pre id="log">Loading…</pre></details>
+			</section>
+		</main>
+		<footer>A community app, not made by the Zecnero project · <a href="https://zecnero.org" target="_blank" rel="noreferrer">zecnero.org</a></footer>
+		<script src="common.js"></script>
+		<script src="app.js"></script>
+	</body>
+</html>
