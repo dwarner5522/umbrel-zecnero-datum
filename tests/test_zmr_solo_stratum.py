@@ -174,7 +174,12 @@ class HeaderTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("ZMR_RANDOMX_LIB"), "set ZMR_RANDOMX_LIB to test RandomX verification")
 class RandomXTests(unittest.TestCase):
     def test_mainnet_block_4189_pow(self):
-        v = z.RandomXVerifier(os.environ["ZMR_RANDOMX_LIB"])
+        for jit in (False, True):
+            with self.subTest(jit=jit):
+                self.check_block_4189(jit)
+
+    def check_block_4189(self, jit):
+        v = z.RandomXVerifier(os.environ["ZMR_RANDOMX_LIB"], jit)
         tpl = z.Template(gbt_4189())
         h = v.hash(True, bytes.fromhex(tpl.seed_hash), BLOCK_4189[:140])
         value, _ = z.pow_value("rx/zecnero2", BLOCK_4189[:140],
@@ -366,6 +371,56 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(m.jobs, "vardiff should have sent a new job")
         self.assertNotEqual(m.jobs[-1]["target"], "ffffffffffffffff")
         m.close()
+
+    async def restart_with_vardiff(self, **over):
+        await self.server.stop()
+        self.server = self.make_server(**dict({"start-difficulty": 1, "vardiff": {
+            "enabled": True, "target-time": 30, "retarget-time": 0.01, "variance": 0.3}}, **over))
+        await self.server.start()
+        await asyncio.sleep(0.2)
+        self.port = self.server.bound_ports()[0]
+
+    async def test_difficulty_survives_reconnect(self):
+        await self.restart_with_vardiff()
+        m, reply = await self.login("a.fast")
+        self.assertEqual(reply["result"]["job"]["target"], "ffffffffffffffff")
+        await asyncio.sleep(0.02)
+        await m.request("submit", MockMiner.share(reply["result"]["job"], 1))
+        m.close()
+        # hold the difficulties still, so the logins below show what the worker was given
+        self.server.cfg["vardiff"]["retarget-time"] = 60
+        self.assertGreater(self.server.worker_diffs["fast"], 1)
+        diff = self.server.worker_diffs["fast"]
+        again, reply = await self.login("a.fast")
+        self.assertEqual(reply["result"]["job"]["target"], z.target64_hex(z.diff_to_target64(diff)))
+        other, reply = await self.login("a.other")
+        self.assertEqual(reply["result"]["job"]["target"], "ffffffffffffffff")
+        fixed, reply = await self.login("a.fast", **{"pass": "d=7"})
+        self.assertEqual(reply["result"]["job"]["target"], z.target64_hex(z.diff_to_target64(7)))
+        for c in (again, other, fixed):
+            c.close()
+
+    async def test_remembered_difficulties_are_bounded(self):
+        for n in range(self.server.MAX_WORKER_DIFFS + 5):
+            self.server.remember_diff("w%d" % n, n)
+        self.assertEqual(len(self.server.worker_diffs), self.server.MAX_WORKER_DIFFS)
+        self.assertNotIn("w0", self.server.worker_diffs)
+
+    async def test_falls_back_to_interpreter(self):
+        tried = []
+
+        def fake(path, jit):
+            tried.append(jit)
+            if jit:
+                raise RuntimeError("randomx_create_vm failed")
+            return "interpreter"
+
+        real, z.RandomXVerifier = z.RandomXVerifier, fake
+        try:
+            server = self.make_server(**{"randomx-lib": "lib.so"})
+        finally:
+            z.RandomXVerifier = real
+        self.assertEqual((tried, server.verifier), ([True, False], "interpreter"))
 
 
 if __name__ == "__main__":

@@ -82,12 +82,12 @@ DEFAULTS = {
     "long-poll": True,               # wait on getblocktemplate's longpollid
     "poll-interval": 2,              # seconds between template polls when not long polling
     "job-refresh": 30,               # resend work at least this often (fresh time field)
-    "start-difficulty": 5000,
+    "start-difficulty": 20000,       # for a worker not seen before; vardiff adjusts it from there
     "min-difficulty": 500,
     "max-difficulty": 0,             # 0: no cap below the network difficulty
     "vardiff": {"enabled": True, "target-time": 30, "retarget-time": 90, "variance": 0.3},
     "randomx-lib": None,             # path to the Zecnero librandomx.so: verifies shares
-    "randomx-jit": False,            # JIT is faster; the interpreter is the safest check
+    "randomx-jit": True,             # about 6x faster on an RK3588; False uses the interpreter
     "verify": "all",                 # with randomx-lib: "all" shares or only "blocks"
     "max-connections": 256,
     "max-invalid-shares": 25,        # disconnect a miner after this many in a row
@@ -522,6 +522,7 @@ class Miner:
             return False
         log.info("%s: difficulty %d -> %d", self.name, self.diff, new)
         self.diff = new
+        self.server.remember_diff(self.name, new)
         return True
 
     # ---- requests --------------------------------------------------------- #
@@ -558,6 +559,10 @@ class Miner:
         if fixed:
             self.diff = max(1, fixed)
             self.fixed_diff = True
+        elif self.server.cfg["vardiff"].get("enabled"):
+            # carry on where vardiff left this worker: starting over on every reconnect makes a
+            # fast miner flood the server with easy shares
+            self.diff = self.server.worker_diffs.get(self.name, self.diff)
         if self.algos and template.algo not in self.algos:
             log.warning("%s: miner offers %s, but the network needs %s", self.name,
                         ",".join(self.algos), template.algo)
@@ -901,13 +906,21 @@ class SoloServer:
         self.submitted = set()       # block hashes already sent to zecnerod
         self.solved = {}             # prev hash -> "pending" or "accepted": one block per height
         self.blocks_file = os.path.expanduser(cfg["blocks-file"]) if cfg.get("blocks-file") else None
+        self.worker_diffs = collections.OrderedDict()   # worker name -> its last vardiff difficulty
         if cfg.get("randomx-lib"):
-            try:
-                self.verifier = RandomXVerifier(cfg["randomx-lib"], cfg.get("randomx-jit", False))
-                log.info("RandomX verification on (%s, %s, %s shares)", cfg["randomx-lib"],
-                         "JIT" if cfg.get("randomx-jit") else "interpreter", cfg["verify"])
-            except (OSError, RuntimeError, AttributeError) as e:
-                log.error("RandomX verification off: %s", e)
+            # the JIT needs executable memory, which some systems forbid: then use the interpreter
+            for jit in ((True, False) if cfg.get("randomx-jit") else (False,)):
+                try:
+                    self.verifier = RandomXVerifier(cfg["randomx-lib"], jit)
+                except (OSError, RuntimeError, AttributeError) as e:
+                    if jit:
+                        log.warning("RandomX JIT not usable (%s), trying the interpreter", e)
+                    else:
+                        log.error("RandomX verification off: %s", e)
+                else:
+                    log.info("RandomX verification on (%s, %s, %s shares)", cfg["randomx-lib"],
+                             "JIT" if jit else "interpreter", cfg["verify"])
+                    break
         # one thread: the verifier hashes one share at a time, and RPC calls keep their own threads
         import concurrent.futures
         self.rx_executor = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="randomx")
@@ -915,6 +928,14 @@ class SoloServer:
         self.retry_pause = 3
         self.verify_skipped = 0
         self.verify_warned = 0.0
+
+    MAX_WORKER_DIFFS = 1024
+
+    def remember_diff(self, name, diff):
+        self.worker_diffs[name] = diff
+        self.worker_diffs.move_to_end(name)
+        while len(self.worker_diffs) > self.MAX_WORKER_DIFFS:
+            self.worker_diffs.popitem(last=False)
 
     def spawn(self, coro):
         task = asyncio.ensure_future(coro)
